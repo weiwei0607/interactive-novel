@@ -2,7 +2,9 @@ import { useState, useCallback } from 'react';
 import { testApiKey } from '../utils/ai';
 
 export function useApiKey() {
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem('album-openai-key') || '');
+  const [apiKey, setApiKey] = useState(() => {
+    return import.meta.env.VITE_OPENAI_API_KEY || localStorage.getItem('album-openai-key') || '';
+  });
   const [keyValid, setKeyValid] = useState<boolean | null>(null);
 
   const saveKey = useCallback((key: string) => {
