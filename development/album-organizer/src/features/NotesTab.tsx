@@ -4,6 +4,7 @@ import { useAppContext } from '../context/AppContext';
 import { usePhotos } from '../hooks/usePhotos';
 import { categories } from '../constants';
 import type { CategoryKey } from '../constants';
+import { generateCategorySummary } from '../utils/ai';
 
 export const NotesTab: React.FC = () => {
   const { photos, apiKey } = useAppContext();
@@ -12,6 +13,9 @@ export const NotesTab: React.FC = () => {
   const [notesFilter, setNotesFilter] = useState<CategoryKey | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  
+  const [categorySummary, setCategorySummary] = useState<string | null>(null);
+  const [generatingSummary, setGeneratingSummary] = useState(false);
 
   const notes = useMemo(() => photos.filter(p => p.type === 'screenshot' && p.ocrText), [photos]);
   
@@ -23,6 +27,32 @@ export const NotesTab: React.FC = () => {
     }
     return list.sort((a, b) => b.createdAt - a.createdAt);
   }, [notes, notesFilter, searchQuery]);
+
+  // Clear summary when filter changes
+  React.useEffect(() => {
+    setCategorySummary(null);
+  }, [notesFilter]);
+
+  const handleGenerateSummary = async () => {
+    if (!apiKey) {
+      alert('請先在設定中輸入 OpenAI API Key');
+      return;
+    }
+    const cat = categories.find(c => c.key === notesFilter);
+    if (!cat) return;
+    
+    setGeneratingSummary(true);
+    try {
+      const texts = filteredNotes.map(n => n.ocrText || '').filter(t => t.trim().length > 0);
+      const summary = await generateCategorySummary(cat.label, texts, apiKey);
+      setCategorySummary(summary);
+    } catch (e) {
+      console.error(e);
+      alert('重點整理生成失敗');
+    } finally {
+      setGeneratingSummary(false);
+    }
+  };
 
   const copyText = async (text: string, id: string) => {
     await navigator.clipboard.writeText(text);
@@ -100,13 +130,42 @@ export const NotesTab: React.FC = () => {
       {filteredNotes.length > 0 && (
         <div className="flex items-center justify-between px-1">
           <span className="text-sm font-bold text-neutral-400">{filteredNotes.length} 則筆記</span>
-          <button
-            onClick={exportNotes}
-            className="flex items-center gap-1.5 text-xs font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 rounded-full transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            匯出 Markdown
-          </button>
+          <div className="flex items-center gap-2">
+            {notesFilter !== 'all' && apiKey && (
+              <button
+                onClick={handleGenerateSummary}
+                disabled={generatingSummary}
+                className="flex items-center gap-1.5 text-xs font-bold text-violet-600 hover:text-violet-700 bg-violet-50 dark:bg-violet-950/40 px-3 py-1.5 rounded-full transition-colors disabled:opacity-50"
+              >
+                {generatingSummary ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                {generatingSummary ? '整理中...' : 'AI 整理重點'}
+              </button>
+            )}
+            <button
+              onClick={exportNotes}
+              className="flex items-center gap-1.5 text-xs font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 rounded-full transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              匯出 Markdown
+            </button>
+          </div>
+        </div>
+      )}
+
+      {categorySummary && (
+        <div className="bg-gradient-to-br from-violet-50 to-purple-50 dark:from-violet-950/40 dark:to-purple-950/40 rounded-3xl p-5 border border-violet-100 dark:border-violet-900/50 shadow-sm animate-in fade-in slide-in-from-top-4">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-black text-violet-800 dark:text-violet-200 flex items-center gap-2">
+              <Sparkles className="w-4 h-4" />
+              AI 重點整理
+            </h3>
+            <button onClick={() => setCategorySummary(null)} className="p-1 rounded-full bg-violet-100/50 dark:bg-violet-900/50 text-violet-600 dark:text-violet-300">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="text-sm text-violet-900/80 dark:text-violet-200/80 leading-relaxed font-medium whitespace-pre-wrap">
+            {categorySummary}
+          </div>
         </div>
       )}
 

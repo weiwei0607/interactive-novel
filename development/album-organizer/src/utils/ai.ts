@@ -164,3 +164,60 @@ export async function testApiKey(apiKey: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Generate a summary for a specific category based on multiple OCR texts
+ */
+export async function generateCategorySummary(
+  categoryName: string,
+  texts: string[],
+  apiKey: string
+): Promise<string> {
+  if (texts.length === 0) return '沒有提供任何文字可以整理。';
+
+  const systemPrompt = `你是一個非常聰明的個人助理。
+現在使用者整理了多張屬於「${categoryName}」這個類別的截圖/筆記。
+請幫忙將這些內容做一個「重點整理」。
+
+要求：
+- 使用繁體中文。
+- 條理分明，可以使用列點（bullet points）或標題。
+- 如果有重複的資訊，請合併。
+- 去除雜亂無章的無意義字元，只保留有用的資訊（如地點、價格、待辦事項、語錄精神等）。
+- 總長度適中，排版美觀易讀。`;
+
+  const userContent = texts.map((t, i) => `筆記 ${i + 1}：\n${t}`).join('\n\n---\n\n');
+
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: 'gpt-4o-mini',
+      messages: [
+        { role: 'system', content: systemPrompt },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: `請幫我整理以下 ${texts.length} 則筆記：\n\n${userContent}`,
+            },
+          ],
+        },
+      ],
+      max_tokens: 800,
+      temperature: 0.5,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`OpenAI API error: ${res.status} ${err}`);
+  }
+
+  const data = await res.json();
+  return data.choices[0]?.message?.content?.trim() || '生成失敗，請再試一次';
+}
