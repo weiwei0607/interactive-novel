@@ -1,7 +1,7 @@
-// OpenAI API wrappers for screenshot AI classification and IG caption generation
+// Gemini API wrappers for screenshot AI classification and IG caption generation
 // API key is stored in localStorage by user
 
-const API_URL = 'https://api.openai.com/v1/chat/completions';
+const getApiUrl = (apiKey: string) => `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
 
 export interface AIAnalysisResult {
   category: 'shopping' | 'location' | 'quote' | 'recipe' | 'work' | 'other';
@@ -10,8 +10,12 @@ export interface AIAnalysisResult {
   confidence: number;
 }
 
+function parseGeminiResponse(data: any): string {
+  return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+}
+
 /**
- * Analyze a screenshot image with GPT-4o-mini to determine its category
+ * Analyze a screenshot image with Gemini 1.5 Flash to determine its category
  */
 export async function analyzeScreenshot(
   base64Image: string,
@@ -37,50 +41,41 @@ export async function analyzeScreenshot(
   "confidence": 0.0-1.0
 }`;
 
-  const userContent: any[] = [
-    {
-      type: 'image_url',
-      image_url: {
-        url: base64Image,
-        detail: 'low',
-      },
-    },
-  ];
+  const prompt = systemPrompt + "\n\n" + (existingOcrText ? `這張截圖的 OCR 文字內容：\n${existingOcrText.slice(0, 500)}` : "");
+  
+  // Extract base64 part (remove data:image/jpeg;base64,)
+  const base64Data = base64Image.split(',')[1] || base64Image;
 
-  if (existingOcrText) {
-    userContent.push({
-      type: 'text',
-      text: `這張截圖的 OCR 文字內容：\n${existingOcrText.slice(0, 500)}`,
-    });
-  }
-
-  const res = await fetch(API_URL, {
+  const res = await fetch(getApiUrl(apiKey), {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'gpt-4o-mini',
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userContent },
-      ],
-      max_tokens: 300,
-      temperature: 0.2,
-    }),
+      contents: [{
+        parts: [
+          { text: prompt },
+          { inline_data: { mime_type: "image/jpeg", data: base64Data } }
+        ]
+      }],
+      generationConfig: { temperature: 0.2 }
+    })
   });
 
   if (!res.ok) {
     const err = await res.text();
-    throw new Error(`OpenAI API error: ${res.status} ${err}`);
+    throw new Error(`Gemini API error: ${res.status} ${err}`);
   }
 
   const data = await res.json();
-  const raw = data.choices[0]?.message?.content || '{}';
+  const raw = parseGeminiResponse(data);
+  
   // Extract JSON from possible markdown code block
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
-  const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : raw);
+  let parsed: any = {};
+  try {
+    parsed = JSON.parse(jsonMatch ? jsonMatch[0] : raw);
+  } catch (e) {
+    console.error('Failed to parse Gemini JSON:', raw);
+  }
 
   return {
     category: parsed.category || 'other',
@@ -110,45 +105,30 @@ export async function generateIGCaption(
 - 如果是風景照片，描述感受和當下心情
 - 如果是日常照片，分享有趣的小細節`;
 
-  const res = await fetch(API_URL, {
+  const prompt = systemPrompt + "\n\n這張照片的 OCR 文字（如果有）：\n" + (ocrText.slice(0, 300) || '（無文字）') + "\n\n請生成 Instagram 文案：";
+  const base64Data = base64Image.split(',')[1] || base64Image;
+
+  const res = await fetch(getApiUrl(apiKey), {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'gpt-4o-mini',
-      messages: [
-        { role: 'system', content: systemPrompt },
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'image_url',
-              image_url: {
-                url: base64Image,
-                detail: 'low',
-              },
-            },
-            {
-              type: 'text',
-              text: `這張照片的 OCR 文字（如果有）：\n${ocrText.slice(0, 300) || '（無文字）'}\n\n請生成 Instagram 文案：`,
-            },
-          ],
-        },
-      ],
-      max_tokens: 400,
-      temperature: 0.7,
-    }),
+      contents: [{
+        parts: [
+          { text: prompt },
+          { inline_data: { mime_type: "image/jpeg", data: base64Data } }
+        ]
+      }],
+      generationConfig: { temperature: 0.7 }
+    })
   });
 
   if (!res.ok) {
     const err = await res.text();
-    throw new Error(`OpenAI API error: ${res.status} ${err}`);
+    throw new Error(`Gemini API error: ${res.status} ${err}`);
   }
 
   const data = await res.json();
-  return data.choices[0]?.message?.content?.trim() || '生成失敗，請再試一次';
+  return parseGeminiResponse(data).trim() || '生成失敗，請再試一次';
 }
 
 /**
@@ -156,9 +136,7 @@ export async function generateIGCaption(
  */
 export async function testApiKey(apiKey: string): Promise<boolean> {
   try {
-    const res = await fetch('https://api.openai.com/v1/models', {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    });
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash?key=${apiKey}`);
     return res.ok;
   } catch {
     return false;
@@ -187,37 +165,24 @@ export async function generateCategorySummary(
 - 總長度適中，排版美觀易讀。`;
 
   const userContent = texts.map((t, i) => `筆記 ${i + 1}：\n${t}`).join('\n\n---\n\n');
+  const prompt = systemPrompt + "\n\n" + `請幫我整理以下 ${texts.length} 則筆記：\n\n${userContent}`;
 
-  const res = await fetch(API_URL, {
+  const res = await fetch(getApiUrl(apiKey), {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'gpt-4o-mini',
-      messages: [
-        { role: 'system', content: systemPrompt },
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'text',
-              text: `請幫我整理以下 ${texts.length} 則筆記：\n\n${userContent}`,
-            },
-          ],
-        },
-      ],
-      max_tokens: 800,
-      temperature: 0.5,
-    }),
+      contents: [{
+        parts: [{ text: prompt }]
+      }],
+      generationConfig: { temperature: 0.5 }
+    })
   });
 
   if (!res.ok) {
     const err = await res.text();
-    throw new Error(`OpenAI API error: ${res.status} ${err}`);
+    throw new Error(`Gemini API error: ${res.status} ${err}`);
   }
 
   const data = await res.json();
-  return data.choices[0]?.message?.content?.trim() || '生成失敗，請再試一次';
+  return parseGeminiResponse(data).trim() || '生成失敗，請再試一次';
 }
