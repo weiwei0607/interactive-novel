@@ -10,8 +10,9 @@ export interface AIAnalysisResult {
   confidence: number;
 }
 
-function parseGeminiResponse(data: any): string {
-  return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+function parseGeminiResponse(data: unknown): string {
+  const d = data as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+  return d.candidates?.[0]?.content?.parts?.[0]?.text || '';
 }
 
 /**
@@ -70,10 +71,10 @@ export async function analyzeScreenshot(
   
   // Extract JSON from possible markdown code block
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
-  let parsed: any = {};
+  let parsed: Partial<AIAnalysisResult> = {};
   try {
-    parsed = JSON.parse(jsonMatch ? jsonMatch[0] : raw);
-  } catch (e) {
+    parsed = JSON.parse(jsonMatch ? jsonMatch[0] : raw) as Partial<AIAnalysisResult>;
+  } catch {
     console.error('Failed to parse Gemini JSON:', raw);
   }
 

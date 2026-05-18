@@ -3,7 +3,6 @@ import { db } from '../db';
 import type { PhotoItem } from '../db';
 import { useAppContext } from '../context/AppContext';
 import { analyzeScreenshot, generateIGCaption } from '../utils/ai';
-import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import type { CategoryKey } from '../constants';
 
@@ -16,12 +15,16 @@ export function usePhotos() {
   const [igCaption, setIgCaption] = useState<string | null>(null);
 
   const processPhoto = useCallback(async (photo: PhotoItem) => {
-    if (!workerRef.current || processingIds.has(photo.id)) return;
+    if (processingIds.has(photo.id)) return;
     setProcessingIds(prev => new Set(prev).add(photo.id));
     try {
+      if (!workerRef.current) {
+        const { createWorker } = await import('tesseract.js');
+        workerRef.current = await createWorker('chi_tra+eng');
+      }
       const { data: { text } } = await workerRef.current.recognize(photo.fullImage);
       const trimmed = text.trim();
-      const isScreenshot = trimmed.length > 15 && /[\d\$￥€£¥]|http|@|#|NT\$|RMB|元|折|優惠|地址|電話|時間|日期/.test(trimmed);
+      const isScreenshot = trimmed.length > 15 && /[\d$￥€£¥]|http|@|#|NT\$|RMB|元|折|優惠|地址|電話|時間|日期/.test(trimmed);
       let category: CategoryKey = 'other';
       if (/價格|NT\$|¥|\$|元|折|優惠|特價|買|賣|包|免運/.test(trimmed)) category = 'shopping';
       else if (/地址|地圖|路|號|樓|店|餐廳|咖啡|捷運|站/.test(trimmed)) category = 'location';
@@ -142,9 +145,10 @@ export function usePhotos() {
   };
 
   const exportZip = useCallback(async (selectedPhotos: PhotoItem[]) => {
+    const { default: JSZip } = await import('jszip');
     const zip = new JSZip();
     const folder = zip.folder('相簿整理');
-    const meta: any[] = [];
+    const meta: Array<{ fileName: string; type: PhotoItem['type']; noteCategory: PhotoItem['noteCategory']; postStatus: PhotoItem['postStatus']; ocrText: string | undefined; createdAt: string }> = [];
 
     for (const p of selectedPhotos) {
       const blob = dataURLtoBlob(p.fullImage);
