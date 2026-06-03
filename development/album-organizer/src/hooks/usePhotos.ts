@@ -22,7 +22,17 @@ export function usePhotos() {
         const { createWorker } = await import('tesseract.js');
         workerRef.current = await createWorker('chi_tra+eng');
       }
-      const { data: { text } } = await workerRef.current.recognize(photo.fullImage);
+      // Guard against stale terminated worker (e.g. after StrictMode unmount)
+      let recognizeResult;
+      try {
+        recognizeResult = await workerRef.current.recognize(photo.fullImage);
+      } catch (workerErr) {
+        // Worker might be terminated; recreate and retry once
+        const { createWorker } = await import('tesseract.js');
+        workerRef.current = await createWorker('chi_tra+eng');
+        recognizeResult = await workerRef.current.recognize(photo.fullImage);
+      }
+      const { data: { text } } = recognizeResult;
       const trimmed = text.trim();
       const isScreenshot = trimmed.length > 15 && /[\d$￥€£¥]|http|@|#|NT\$|RMB|元|折|優惠|地址|電話|時間|日期/.test(trimmed);
       let category: CategoryKey = 'other';
@@ -41,6 +51,7 @@ export function usePhotos() {
       await loadPhotos();
     } catch (e) {
       console.error(e);
+      return false;
     } finally {
       setProcessingIds(prev => {
         const next = new Set(prev);
@@ -52,8 +63,13 @@ export function usePhotos() {
 
   const processAll = useCallback(async () => {
     const targets = photos.filter(p => p.type === 'unknown');
+    let failCount = 0;
     for (const p of targets) {
-      await processPhoto(p);
+      const ok = await processPhoto(p);
+      if (ok === false) failCount++;
+    }
+    if (failCount > 0) {
+      alert(`${failCount} 張照片 OCR 失敗，請檢查圖片格式或重試。`);
     }
   }, [photos, processPhoto]);
 

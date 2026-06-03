@@ -103,7 +103,7 @@ export function useJourneys() {
           const base64Data = coverPhoto.fullImage.split(',')[1] || coverPhoto.fullImage;
           const fmtDate = (ts: number) => new Date(ts).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' });
           const prompt = `你是一個旅遊達人，根據這組旅行照片，請幫這趟旅程取一個有詩意的標題，並推測地點，寫一段 50 字內的遊記開頭。這組旅程有 ${clusterPhotos.length} 張照片，時間從 ${fmtDate(startDate)} 到 ${fmtDate(endDate)}。請返回 JSON：{"name": "標題", "location": "地點", "description": "遊記開頭"}`;
-          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -176,7 +176,7 @@ export function useJourneys() {
         parts.push({ inline_data: { mime_type: 'image/jpeg', data: p.fullImage.split(',')[1] || p.fullImage } });
       }
 
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
